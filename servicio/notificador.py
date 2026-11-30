@@ -27,7 +27,8 @@ hora fija, y el servicio real usa `smtplib.SMTP` y `datetime.now`.
 
 Se relaciona con: usa `comun/repositorio.py` (tablas `alerta`, `configuracion`, `incidente`, `equipo` y
 `periferico`), `comun/credenciales.py` (la contraseña), `servicio/reintentos.py` (cuándo reintentar) y
-`servicio/sesion.py` (`texto_iso`) · lo arranca `servicio/principal.py` junto con el guardador y lo prueba
+`servicio/sesion.py` (`texto_iso`) · lo arranca `servicio/principal.py` junto con el guardador, la pantalla
+`ui/pantallas/pantalla_p08.py` usa `enviar_correo_de_prueba` (botón "Enviar correo de prueba") y lo prueba
 `pruebas/test_notificador.py`.
 """
 import smtplib
@@ -110,6 +111,65 @@ class ConfiguracionDeCorreo:
     puerto: int
     remitente: str
     destinatarios: tuple[str, ...]
+
+
+class ErrorDeEnvio(Exception):
+    """No se pudo enviar el correo de prueba. El mensaje es una frase fija, sin servidor, correos ni contraseña (RNF10)."""
+
+
+def abrir_sesion_smtp(fabrica: FabricaDeConexion, configuracion: ConfiguracionDeCorreo, contrasena: str) -> ConexionSmtp:
+    """Conecta con el servidor, inicia TLS y se autentica. Si algo falla, cierra la conexión y deja subir el error."""
+    conexion = fabrica(configuracion.servidor, configuracion.puerto)
+    try:
+        _ = conexion.ehlo()
+        # Contexto por defecto: verifica el certificado del servidor, para que nadie pueda interceptar la contraseña.
+        _ = conexion.starttls(context=ssl.create_default_context())
+        _ = conexion.ehlo()  # después de STARTTLS hay que saludar otra vez: el servidor olvida lo anterior
+        _ = conexion.login(configuracion.remitente, contrasena)
+    except BaseException:
+        cerrar_conexion_smtp(conexion)
+        raise
+    return conexion
+
+
+def cerrar_conexion_smtp(conexion: ConexionSmtp) -> None:
+    """Cierra la conexión sin dejar subir errores: si ya estaba caída, no hay nada que hacer."""
+    try:
+        _ = conexion.quit()
+    except (smtplib.SMTPException, OSError):
+        pass
+
+
+def enviar_correo_de_prueba(
+    configuracion: ConfiguracionDeCorreo, contrasena: str, fabrica: FabricaDeConexion = conexion_smtp_real,
+) -> None:
+    """Envía un correo corto a los destinatarios para comprobar el servidor, la cuenta y la contraseña (pantalla Configuración).
+
+    No toca la base ni ninguna alerta. Lanza ErrorDeEnvio con una frase fija si falla: nunca el texto del error del
+    servidor, porque podría traer el correo, el servidor o parte de una credencial (RNF10).
+    """
+    mensaje = EmailMessage()
+    mensaje["From"] = configuracion.remitente
+    mensaje["To"] = ", ".join(configuracion.destinatarios)
+    mensaje["Subject"] = "Correo de prueba del Capturador de Eventos de Entrada"
+    mensaje.set_content("\n".join([
+        "Soporte TI:",
+        "",
+        "Este es un correo de prueba. Si lo está leyendo, el servidor, la cuenta remitente y la contraseña están bien "
+        + "configurados y los avisos de desgaste de periféricos llegarán a esta dirección.",
+        "",
+        "Este mensaje lo envía automáticamente el sistema Capturador de Eventos de Entrada.",
+    ]))
+    try:
+        conexion = abrir_sesion_smtp(fabrica, configuracion, contrasena)
+    except (smtplib.SMTPException, OSError) as error:
+        raise ErrorDeEnvio(_motivo_de(error)) from None  # `from None`: el error original podría traer datos
+    try:
+        _ = conexion.send_message(mensaje)
+    except (smtplib.SMTPException, OSError) as error:
+        raise ErrorDeEnvio(_motivo_de(error)) from None
+    finally:
+        cerrar_conexion_smtp(conexion)
 
 
 def destinatarios_de(texto: str) -> tuple[str, ...]:
@@ -239,26 +299,13 @@ class Notificador:
         return ResultadoDeRonda(enviadas, len(motivos))
 
     def _abrir_sesion_smtp(self, configuracion: ConfiguracionDeCorreo, contrasena: str) -> ConexionSmtp:
-        """Conecta, inicia TLS y se autentica. Si algo falla, cierra la conexión y deja subir el error."""
-        conexion = self._fabrica(configuracion.servidor, configuracion.puerto)
-        try:
-            _ = conexion.ehlo()
-            # Contexto por defecto: verifica el certificado del servidor, para que nadie pueda interceptar la contraseña.
-            _ = conexion.starttls(context=ssl.create_default_context())
-            _ = conexion.ehlo()  # después de STARTTLS hay que saludar otra vez: el servidor olvida lo anterior
-            _ = conexion.login(configuracion.remitente, contrasena)
-        except BaseException:
-            self._cerrar(conexion)
-            raise
-        return conexion
+        """Conecta, inicia TLS y se autentica con la fábrica de este notificador. Ver `abrir_sesion_smtp`."""
+        return abrir_sesion_smtp(self._fabrica, configuracion, contrasena)
 
     @staticmethod
     def _cerrar(conexion: ConexionSmtp) -> None:
-        """Cierra la conexión sin dejar subir errores: si ya estaba caída, no hay nada que hacer."""
-        try:
-            _ = conexion.quit()
-        except (smtplib.SMTPException, OSError):
-            pass
+        """Cierra la conexión sin dejar subir errores. Ver `cerrar_conexion_smtp`."""
+        cerrar_conexion_smtp(conexion)
 
     # ---------- Fallas ----------
 
