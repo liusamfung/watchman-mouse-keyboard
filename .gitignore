@@ -13,6 +13,8 @@
 *.env
 secrets*
 credenciales*
+# Excepción: comun/credenciales.py es código (guarda la contraseña en keyring, no la contiene) y SÍ se sube.
+!comun/credenciales.py
 config.local.*
 
 # Python
