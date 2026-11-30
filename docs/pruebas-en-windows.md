@@ -212,6 +212,36 @@ Al terminar, cierra el servicio (Ctrl+C, o finaliza `pythonw.exe` y `captura.exe
 
 Si algo falla, anota el número de fila y copia el resultado del resumen: no contiene teclas.
 
+## Parte I: la pantalla Configuración y el correo real (15 minutos)
+
+Esta parte comprueba la pantalla P08 (issue #34) y, sobre todo, lo que ninguna prueba automática puede hacer: **enviar un correo de verdad** y guardar la contraseña en el **Administrador de credenciales de Windows**. Necesitas una cuenta de Gmail **dedicada** a este sistema con su **contraseña de aplicación** (no la contraseña normal de la cuenta). Usa una base de prueba:
+
+```powershell
+py -m pruebas.base_de_ejemplo $env:TEMP\configuracion.db
+py -m ui --base $env:TEMP\configuracion.db
+```
+
+> **Importante:** la contraseña de aplicación se escribe solo en el cuadro "Cambiar contraseña…", que la manda al Administrador de credenciales. **No la escribas en ningún otro lugar, no la pegues en el reporte ni en el chat.**
+
+Abre "Configuración" en el menú y recorre la tabla:
+
+| # | Qué hacer | Resultado esperado | ¿Pasó? |
+|---|---|---|---|
+| I1 | Abre la pantalla | Se parece a `docs/mockups/P08_Configuracion.png` y se ve **completa**, sin cortes, en la ventana inicial. La tabla trae 3 límites (K120 con 20 000; B100 con 10 000 y 15 000) | |
+| I2 | Elige una fila de la tabla | Se activan "Editar" y "Eliminar". Antes de elegir, están desactivados | |
+| I3 | "Agregar": elige el K120 y mira el tipo | Solo ofrece "Pulsaciones por tecla" (un teclado no cuenta clics). Con el B100 ofrece "Clics por botón" y "Scroll (pasos)" | |
+| I4 | "Editar" el límite del K120 y ponle `25 000` | La tabla muestra `25 000`. Escribe `abc` o `0`: avisa y no guarda | |
+| I5 | Escribe tu servidor (`smtp.gmail.com`), puerto `587`, la cuenta dedicada como remitente y **tu propio correo** como destinatario. Pulsa "Guardar cambios" | Mensaje verde "Cambios guardados". La línea de la contraseña dice `Sin contraseña guardada` en rojo | |
+| I6 | "Cambiar contraseña…": escribe la contraseña de aplicación dos veces y guarda | Los campos muestran puntos, no letras. La línea cambia a `Contraseña guardada` en verde. **La contraseña no aparece en ninguna parte de la pantalla** | |
+| I7 | Abre "Administrador de credenciales" de Windows (Credenciales de Windows > Credenciales genéricas) | Hay una entrada `CapturadorEventos` (la contraseña no se ve a menos que la reveles tú) | |
+| I8 | "Enviar correo de prueba" | El botón se desactiva unos segundos y la ventana **no se congela**. Aparece "Correo de prueba enviado" y el correo llega a tu bandeja (revisa también Spam) | |
+| I9 | Cambia la contraseña por una equivocada y repite I8 | Dice "…el servidor de correo rechazó la autenticación". El mensaje **no** muestra tu correo ni el servidor | |
+| I10 | Desactiva el casillero "90 % del límite" y guarda. Cierra y vuelve a abrir la interfaz | El casillero sigue desmarcado. (El servicio ya no crea la alerta del 90 %.) | |
+| I11 | Revisa que la contraseña no esté en la base: `py -c "import sqlite3; print(sqlite3.connect(r'$env:TEMP\configuracion.db').execute('SELECT clave FROM configuracion ORDER BY clave').fetchall())"` | Solo hay claves de umbrales, destinatarios, servidor, puerto, remitente y las de siempre. **Ninguna es una contraseña** | |
+| I12 | Al terminar, borra la credencial de prueba: en el Administrador de credenciales, quita la entrada `CapturadorEventos` | La entrada desaparece | |
+
+Si algo falla, anota el número de la fila y **el mensaje que muestra la pantalla** (sin tu correo ni tu contraseña).
+
 ## Reporte de la prueba
 
 Escribe en la conversación del equipo, o en un comentario del pull request:
