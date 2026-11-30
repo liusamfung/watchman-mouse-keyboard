@@ -1,11 +1,15 @@
 """Guardador: recibe lo que entrega el gestor del subproceso y lo guarda en la base de datos.
 
-Une las piezas del servicio (RF8, RF9, RF10, RF12, RF13, RF16, RF17, RF18):
+Une las piezas del servicio (RF8, RF9, RF10, RF12, RF13, RF16, RF17, RF18, RF19):
 
 - Cada evento válido identifica su periférico (modelo por VID/PID y unidad del equipo), suma al contador de
   desgaste, mide la actividad de la sesión y queda en una cola para guardarse.
 - Cada cierto tiempo (por defecto 10 s, y siempre antes de cerrar) la cola, los contadores y la actividad se
   guardan juntos en una sola transacción. Si falla, nada se guarda a medias y se reintenta con todo (RNF12).
+- Justo después de cada guardado exitoso, el evaluador revisa los periféricos que sumaron desgaste y crea la
+  alerta del 90 % o del 100 % si corresponde (RF19). Al iniciar, revisa todos, por si el servicio se cerró
+  entre guardar los contadores y evaluarlos. Una falla del evaluador se cuenta como error de base y no
+  detiene nada.
 - Una falla de la base de datos nunca detiene al servicio ni se muestra al trabajador (RNF11): se cuenta en
   `errores_de_base` y se reintenta en el siguiente guardado.
 
@@ -17,7 +21,8 @@ y el del guardado; `_candado_guardado` impide que dos guardados corran a la vez 
 el hilo del capturador puede seguir agregando eventos durante un guardado.
 
 Se relaciona con: usa `comun/repositorio.py` (guarda en `evento`, `contador_diario`, `sesion`,
-`incidente`, `equipo`, `modelo_periferico` y `periferico`), `servicio/contador.py`, `servicio/sesion.py`,
+`incidente`, `equipo`, `modelo_periferico` y `periferico`), `servicio/contador.py`, `servicio/evaluador.py`
+(crea las alertas en `alerta`), `servicio/sesion.py`,
 `servicio/validador.py` (`EventoValido`) y `servicio/gestor_subproceso.py` (`Incidente`) · lo usan el
 `servicio/principal.py` (conecta `al_evento` y `al_incidente` con el gestor) y
 `pruebas/test_guardador.py`.
@@ -29,6 +34,7 @@ from datetime import datetime
 
 from comun.repositorio import EventoParaGuardar, Repositorio
 from servicio.contador import ContadorDesgaste
+from servicio.evaluador import EvaluadorDeUmbrales
 from servicio.gestor_subproceso import Incidente
 from servicio.sesion import ControlSesion, texto_iso
 from servicio.validador import EventoValido
@@ -65,6 +71,7 @@ class Guardador:
         self._max_eventos_pendientes: int = max_eventos_pendientes
 
         self._contador: ContadorDesgaste = ContadorDesgaste()
+        self._evaluador: EvaluadorDeUmbrales = EvaluadorDeUmbrales(repositorio, reloj)
         self._sesion: ControlSesion | None = None
         self._id_equipo: int | None = None
         self._perifericos: dict[ClaveDispositivo, int] = {}
@@ -79,6 +86,7 @@ class Guardador:
         self.sesiones_cerradas_al_iniciar: int = 0
         self.errores_de_base: int = 0
         self.eventos_perdidos: int = 0
+        self.alertas_creadas: int = 0  # alertas nuevas (90 % o 100 %) que el evaluador creó desde que inició
 
     # ---------- Ciclo de vida ----------
 
@@ -96,6 +104,8 @@ class Guardador:
         sesion = ControlSesion(self._repositorio, self._id_equipo, self._reloj)
         _ = sesion.abrir()
         self._sesion = sesion
+        # Si el servicio se cerró entre guardar los contadores y evaluarlos, esa alerta quedó sin crear: se recupera aquí.
+        self._evaluar_umbrales(None)
 
         self._parar.clear()
         self._hilo = threading.Thread(target=self._guardar_cada_intervalo, name="guardador", daemon=True)
@@ -176,7 +186,26 @@ class Guardador:
                 self._contador.reponer(conteos)
                 self._anotar_error()
                 return False
+            # Los contadores ya están guardados: ahora se revisa si alguno de estos periféricos llegó a un umbral (RF19).
+            if conteos:
+                self._evaluar_umbrales({conteo.id_periferico for conteo in conteos})
             return True
+
+    def _evaluar_umbrales(self, ids_perifericos: set[int] | None) -> None:
+        """Pide al evaluador crear las alertas que correspondan: de esos periféricos, o de todos si es None (RF19).
+
+        Una falla de la base se cuenta y no se propaga (RNF11): se reintenta en el siguiente guardado con desgaste
+        nuevo, o al iniciar el servicio otra vez.
+        """
+        try:
+            if ids_perifericos is None:
+                creadas = self._evaluador.evaluar_todos()
+            else:
+                creadas = self._evaluador.evaluar_perifericos(ids_perifericos)
+        except sqlite3.Error:
+            self._anotar_error()
+            return
+        self.alertas_creadas += len(creadas)
 
     # ---------- Ayudas internas ----------
 
