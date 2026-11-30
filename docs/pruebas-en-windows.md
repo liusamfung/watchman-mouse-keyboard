@@ -242,6 +242,49 @@ Abre "Configuración" en el menú y recorre la tabla:
 
 Si algo falla, anota el número de la fila y **el mensaje que muestra la pantalla** (sin tu correo ni tu contraseña).
 
+## Parte J: el inicio automático con el Programador de tareas (20 minutos)
+
+Esta parte comprueba el instalador (issue #35, RF21): que el servicio arranque **solo, al iniciar sesión, sin ninguna ventana**, y que vuelva a arrancar si se cierra. Lo único que no se puede automatizar es **cerrar sesión y volver a entrar**, y es justo lo que pide el criterio de aceptación. Hazla con la cuenta del trabajador (el instalador crea la tarea para el usuario que lo ejecuta; no hace falta ser administrador). Necesitas `captura.exe` en la raíz del repositorio o en `capturador\build\`, y el entorno virtual (`.venv`) con `pip install -r requirements.txt`.
+
+Se usa una base de prueba que **sobrevive** al cierre de sesión (no la carpeta temporal de la sesión) y una tarea con otro nombre, para no tocar una instalación real:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\instalacion\instalar.ps1 -Base C:\Users\Public\instalador.db -Nombre CapturadorPrueba -RevisarCadaMinutos 1 -Iniciar
+```
+
+> **Importante:** esto arranca el servicio con tu teclado y tu mouse reales: cuenta las pulsaciones por tecla. **No escribas contraseñas ni datos personales** mientras dura la prueba, y no pegues en el reporte el texto de la pantalla.
+
+Si PowerShell dice que la ejecución de scripts está deshabilitada, el comando de arriba ya lo evita (`-ExecutionPolicy Bypass` solo vale para esa ejecución). Para ver el estado en cualquier momento:
+
+```powershell
+py -m servicio.resumen --base C:\Users\Public\instalador.db
+```
+
+| # | Qué hacer | Resultado esperado | ¿Pasó? |
+|---|---|---|---|
+| J1 | Ejecuta el comando de instalación | Termina con `Tarea 'CapturadorPrueba' instalada.` y `El servicio está en marcha`. **No aparece ninguna ventana** ni parpadea una consola | |
+| J2 | Abre el Programador de tareas (`taskschd.msc`) y busca `CapturadorPrueba` | Tiene **dos** disparadores: "Al iniciar sesión de *tu usuario*" y uno "Una vez" que se repite cada 1 minuto sin fin. En Configuración: "No iniciar una instancia nueva" y sin límite de tiempo. En General: "Ejecutar solo cuando el usuario haya iniciado sesión" | |
+| J3 | Escribe y mueve el mouse unos segundos y mira el resumen | `Servicio: en marcha`, `Captura: capturando` y contadores mayores que 0. **No aparece ninguna tecla** (RNF4) | |
+| J4 | Mira el Administrador de tareas, pestaña Detalles | Hay dos `pythonw.exe` (uno lanza al otro) y un `captura.exe`. Ninguno tiene ventana | |
+| J5 | Espera 2 minutos y vuelve a mirar Detalles | **Siguen siendo los mismos procesos**: la repetición cada minuto no lanza copias nuevas mientras el servicio vive | |
+| J6 | Relanzado: en Detalles, finaliza **los dos** `pythonw.exe`. Espera hasta 1 minuto y mira el resumen | El servicio vuelve solo y muestra `Sesión #2: en curso`. En la interfaz (Alertas e incidentes) hay un incidente `apagado_inesperado` (la sesión #1 quedó abierta). Lo normal es que no se pierda nada | |
+| J7 | **Cierra sesión de Windows y vuelve a entrar** (no basta con bloquear). Espera 1 minuto sin abrir nada | El servicio está corriendo **sin ninguna ventana**: en Detalles hay `pythonw.exe` y `captura.exe`, y el resumen muestra una sesión nueva | |
+| J8 | Reinicia el equipo, entra a tu cuenta y espera 1 minuto | Igual que J7. Con el equipo en la pantalla de inicio de sesión (sin entrar) el servicio **no** corre: es lo esperado, porque necesita la sesión del usuario para ver su teclado y su mouse | |
+| J9 | Vuelve a ejecutar el comando de instalación | Dice `Tarea 'CapturadorPrueba' actualizada.` y en el Programador sigue habiendo **una sola** tarea | |
+| J10 | Desinstala: `powershell -ExecutionPolicy Bypass -File .\instalacion\desinstalar.ps1 -Nombre CapturadorPrueba` | Dice `Servicio detenido` y `Tarea 'CapturadorPrueba' eliminada`. En Detalles no queda ningún `pythonw.exe` ni `captura.exe`, y la tarea ya no está en el Programador | |
+| J11 | Comprueba que el historial se conservó: `py -m servicio.resumen --base C:\Users\Public\instalador.db` | La base sigue ahí con sus sesiones y contadores: desinstalar no borra datos | |
+| J12 | Borra la base de prueba: `Remove-Item C:\Users\Public\instalador.db*` | Los archivos desaparecen | |
+
+Errores que el instalador debe explicar sin mostrar un rastro técnico (puedes probarlos con `-Python C:\no\existe\pythonw.exe`, `-Capturador C:\no\existe\captura.exe` o `-Base C:\no\existe\x.db`): cada uno termina con una línea `ERROR:` que dice qué falta y qué hacer.
+
+Para **instalar de verdad** en el PC de un trabajador (con la base del sistema en `C:\ProgramData\CapturadorEventos`), ejecútalo sin `-Base` ni `-Nombre`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\instalacion\instalar.ps1 -Iniciar
+```
+
+Qué se comprobó al programarlo y conviene saber: la opción "reiniciar si falla" del Programador de tareas **no** relanza un programa que termina con código de error (en una prueba con 4 reintentos configurados solo hubo 1 corrida), por eso el relanzado usa el disparador que se repite. Y detener la tarea cierra el servicio de golpe, no de forma ordenada: la sesión queda "inesperada" la próxima vez, sin pérdida de datos porque el servicio guarda con frecuencia.
+
 ## Reporte de la prueba
 
 Escribe en la conversación del equipo, o en un comentario del pull request:
@@ -254,5 +297,5 @@ Escribe en la conversación del equipo, o en un comentario del pull request:
 ## Qué no cubre esta guía
 
 - El nombre del producto (`nombre`) todavía no se envía.
-- El inicio automático con el Programador de tareas (RF21) se probará en el Sprint 6.
+- El instalador crea la tarea solo para el usuario que lo ejecuta. Una tarea para todos los usuarios del equipo exige ser administrador y no se ha probado.
 - Si dos teclados están conectados a la vez, el filtro de repetición es común a los dos. Es una simplificación conocida.
