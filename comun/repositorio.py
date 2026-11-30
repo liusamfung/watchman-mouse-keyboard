@@ -127,6 +127,20 @@ SQL_LISTAR_PERIFERICOS = SQL_PERIFERICOS + """
 """
 SQL_UN_PERIFERICO = SQL_PERIFERICOS + " WHERE p.id = ?"
 SQL_LIMITES_DE_UN_MODELO = "SELECT tipo_conteo, limite FROM limite_modelo WHERE id_modelo = ?"
+SQL_LISTAR_LIMITES = """
+    SELECT l.id, l.id_modelo, m.fabricante, m.nombre, m.vid, m.pid, l.tipo_conteo, l.limite
+    FROM limite_modelo l
+    JOIN modelo_periferico m ON m.id = l.id_modelo
+    ORDER BY m.fabricante, m.nombre, l.tipo_conteo
+"""
+SQL_LISTAR_MODELOS = "SELECT id, fabricante, nombre, tipo, vid, pid FROM modelo_periferico ORDER BY fabricante, nombre"
+# `ON CONFLICT ... DO UPDATE` apoya el índice único (id_modelo, tipo_conteo): guardar un límite que ya existe lo cambia y
+# uno nuevo lo crea, así "Agregar" y "Editar" de P08 usan la misma operación.
+SQL_GUARDAR_LIMITE = """
+    INSERT INTO limite_modelo (id_modelo, tipo_conteo, limite) VALUES (?, ?, ?)
+    ON CONFLICT (id_modelo, tipo_conteo) DO UPDATE SET limite = excluded.limite
+"""
+TIPOS_DE_CONTEO = ("pulsacion_tecla", "clic_boton", "scroll_paso")  # los mismos del CHECK de `limite_modelo.tipo_conteo`
 SQL_LIMITES_DE_UN_PERIFERICO = """
     SELECT l.tipo_conteo, l.limite
     FROM limite_modelo l
@@ -380,6 +394,32 @@ class FilaAlerta:
     proximo_reintento: str | None
     ultimo_error: str | None
     fecha_envio: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class FilaLimite:
+    """El límite de vida útil de un modelo para un tipo de conteo, con los datos del modelo (RF17, RNF9)."""
+
+    id: int
+    id_modelo: int
+    fabricante: str
+    modelo: str
+    vid: str
+    pid: str
+    tipo_conteo: str  # pulsacion_tecla, clic_boton o scroll_paso
+    limite: int  # por elemento: por tecla, por botón o por paso de la rueda
+
+
+@dataclass(frozen=True, slots=True)
+class FilaModelo:
+    """Un modelo del catálogo de periféricos (RF17)."""
+
+    id: int
+    fabricante: str
+    modelo: str
+    tipo: str  # teclado o mouse
+    vid: str
+    pid: str
 
 
 def ruta_por_defecto() -> Path:
@@ -769,6 +809,53 @@ class Repositorio:
         """Los límites de vida útil de su modelo, por tipo de conteo (RF17). Vacío si el modelo no tiene o no existe."""
         with self._candado:
             return {str(f[0]): _entero(f[1]) for f in self._todas(SQL_LIMITES_DE_UN_PERIFERICO, (id_periferico,))}
+
+    def listar_limites(self) -> list[FilaLimite]:
+        """Todos los límites de vida útil de todos los modelos, ordenados por modelo y tipo de conteo (RF17, RNF9)."""
+        with self._candado:
+            filas = self._todas(SQL_LISTAR_LIMITES)
+        return [
+            FilaLimite(
+                id=_entero(f[0]), id_modelo=_entero(f[1]), fabricante=str(f[2]), modelo=str(f[3]),
+                vid=str(f[4]), pid=str(f[5]), tipo_conteo=str(f[6]), limite=_entero(f[7]),
+            )
+            for f in filas
+        ]
+
+    def listar_modelos(self) -> list[FilaModelo]:
+        """El catálogo de modelos de periféricos, ordenado por fabricante y nombre (RF17)."""
+        with self._candado:
+            filas = self._todas(SQL_LISTAR_MODELOS)
+        return [
+            FilaModelo(id=_entero(f[0]), fabricante=str(f[1]), modelo=str(f[2]), tipo=str(f[3]), vid=str(f[4]), pid=str(f[5]))
+            for f in filas
+        ]
+
+    def guardar_limite(self, id_modelo: int, tipo_conteo: str, limite: int) -> None:
+        """Crea el límite de ese modelo y tipo de conteo, o cambia el que ya tenía (RF17, RNF9).
+
+        limite: por elemento (por tecla, por botón o por paso de la rueda); debe ser mayor que cero.
+        Lanza ValueError si el tipo de conteo no es válido o el límite no es positivo, y LookupError si el modelo no existe.
+        """
+        if tipo_conteo not in TIPOS_DE_CONTEO:
+            raise ValueError(f"el tipo de conteo debe ser uno de {', '.join(TIPOS_DE_CONTEO)}")
+        if limite < 1:
+            raise ValueError("el límite debe ser mayor que cero")
+        with self._candado:
+            if self._uno("SELECT 1 FROM modelo_periferico WHERE id = ?", (id_modelo,)) is None:
+                raise LookupError(f"no existe el modelo {id_modelo}")
+            with self._conexion:
+                _ = self._conexion.execute(SQL_GUARDAR_LIMITE, (id_modelo, tipo_conteo, limite))
+
+    def eliminar_limite(self, id_limite: int) -> None:
+        """Borra un límite: ese modelo queda sin límite para ese tipo de conteo y deja de generar alertas (RF17).
+
+        Lanza LookupError si el límite no existe. Es lo único que el repositorio borra: no tiene historial que conservar.
+        """
+        with self._candado, self._conexion:
+            cursor = self._conexion.execute("DELETE FROM limite_modelo WHERE id = ?", (id_limite,))
+            if cursor.rowcount == 0:
+                raise LookupError(f"no existe el límite {id_limite}")
 
     # ---------- Lecturas: sesiones e incidentes ----------
 
