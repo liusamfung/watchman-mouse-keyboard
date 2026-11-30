@@ -148,6 +148,46 @@ def test_despues_de_reiniciar_el_servicio_no_se_duplican_las_alertas(
     assert umbrales_guardados(ruta_db) == [90, 100]
 
 
+# ---------- Umbrales que Soporte TI apagó en la pantalla Configuración (RNF9) ----------
+
+def test_sin_configuracion_los_dos_avisos_estan_activos(evaluador: EvaluadorDeUmbrales) -> None:
+    assert evaluador.umbrales_activos() == (90, 100)
+
+
+def test_un_aviso_desactivado_no_crea_su_alerta_y_el_otro_si(
+    ruta_db: Path, repo: Repositorio, evaluador: EvaluadorDeUmbrales,
+) -> None:
+    teclado = crear_periferico(repo)
+    sumar(repo, teclado, "pulsacion_tecla", "F20", 20_000)       # llegó a los dos umbrales
+    repo.escribir_configuracion("umbral_aviso", "0")              # Soporte TI apagó el aviso del 90 %
+
+    assert evaluador.umbrales_activos() == (100,)
+    assert [alerta.umbral for alerta in evaluador.evaluar_todos()] == [100]
+    assert umbrales_guardados(ruta_db) == [100]
+
+
+def test_con_los_dos_avisos_desactivados_no_se_crea_ninguna_alerta(
+    ruta_db: Path, repo: Repositorio, evaluador: EvaluadorDeUmbrales,
+) -> None:
+    teclado = crear_periferico(repo)
+    sumar(repo, teclado, "pulsacion_tecla", "F20", 20_000)
+    repo.escribir_configuracion("umbral_aviso", "0")
+    repo.escribir_configuracion("umbral_critico", "0")
+
+    assert evaluador.evaluar_todos() == []
+    assert umbrales_guardados(ruta_db) == []
+
+
+def test_al_volver_a_activar_un_aviso_se_crea_la_alerta_que_faltaba(repo: Repositorio, evaluador: EvaluadorDeUmbrales) -> None:
+    teclado = crear_periferico(repo)
+    sumar(repo, teclado, "pulsacion_tecla", "F20", 19_000)
+    repo.escribir_configuracion("umbral_aviso", "0")
+    assert evaluador.evaluar_todos() == []
+
+    repo.escribir_configuracion("umbral_aviso", "90")             # el valor normal de un aviso activo
+    assert [alerta.umbral for alerta in evaluador.evaluar_todos()] == [90]
+
+
 # ---------- Qué se compara con el límite ----------
 
 def test_el_limite_es_por_elemento_y_no_por_la_suma_del_teclado(
