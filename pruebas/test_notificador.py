@@ -36,9 +36,12 @@ from servicio.notificador import (
     MOTIVO_SIN_CONFIGURAR,
     MOTIVO_SIN_CONTRASENA,
     ConexionSmtp,
+    ConfiguracionDeCorreo,
+    ErrorDeEnvio,
     Notificador,
     ResultadoDeRonda,
     destinatarios_de,
+    enviar_correo_de_prueba,
 )
 
 SERVIDOR = "smtp.ejemplo.test"
@@ -519,6 +522,47 @@ def test_el_servidor_los_correos_y_la_contrasena_nunca_llegan_a_la_base_ni_a_los
     texto_de_la_base = str(consultar(ruta_db, "SELECT ultimo_error FROM alerta")) + str(incidentes(ruta_db))
     for secreto in (SERVIDOR, REMITENTE, "soporte@ejemplo.test", CONTRASENA, "ejemplo.test"):
         assert secreto not in texto_de_la_base
+
+
+# ---------- Correo de prueba (botón de la pantalla Configuración) ----------
+
+CONFIGURACION = ConfiguracionDeCorreo(SERVIDOR, 587, REMITENTE, ("soporte@ejemplo.test", "jefe@ejemplo.test"))
+
+
+def test_el_correo_de_prueba_se_envia_a_todos_los_destinatarios_y_cierra_la_conexion(servidor: ServidorFalso) -> None:
+    enviar_correo_de_prueba(CONFIGURACION, CONTRASENA, servidor.abrir)
+
+    assert servidor.llamadas == ["ehlo", "starttls", "ehlo", "login", "send_message", "quit"]
+    assert servidor.credenciales_recibidas == [(REMITENTE, CONTRASENA)]
+    mensaje = servidor.mensajes[0]
+    assert mensaje["To"] == "soporte@ejemplo.test, jefe@ejemplo.test"
+    assert "prueba" in cast(str, mensaje["Subject"]).lower()
+
+
+@pytest.mark.parametrize(
+    ("falla", "motivo"),
+    [("conexion", MOTIVO_SIN_CONEXION), ("autenticacion", MOTIVO_AUTENTICACION), ("mensaje", MOTIVO_RECHAZADO)],
+)
+def test_si_falla_el_correo_de_prueba_lanza_error_de_envio_con_una_frase_fija_y_sin_datos(
+    servidor: ServidorFalso, falla: str, motivo: str,
+) -> None:
+    peligroso = f"{SERVIDOR} {REMITENTE} {CONTRASENA}"
+    if falla == "conexion":
+        servidor.error_al_conectar = OSError(peligroso)
+    elif falla == "autenticacion":
+        servidor.error_al_autenticar = smtplib.SMTPAuthenticationError(535, peligroso.encode())
+    else:
+        servidor.errores_de_envio = [smtplib.SMTPRecipientsRefused({REMITENTE: (550, b"no")})]
+
+    with pytest.raises(ErrorDeEnvio) as informacion:
+        enviar_correo_de_prueba(CONFIGURACION, CONTRASENA, servidor.abrir)
+
+    assert str(informacion.value) == motivo
+    for secreto in (SERVIDOR, REMITENTE, CONTRASENA):
+        assert secreto not in str(informacion.value)
+    assert informacion.value.__suppress_context__ is True
+    if falla != "conexion":
+        assert "quit" in servidor.llamadas            # la conexión se cierra aunque falle la autenticación o el envío
 
 
 # ---------- Destinatarios ----------

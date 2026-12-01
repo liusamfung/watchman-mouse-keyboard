@@ -14,14 +14,17 @@ Cómo funciona:
 - Un modelo sin límite (por ejemplo, uno "desconocido") no genera alertas ni errores, y un periférico retirado
   tampoco avisa.
 - La comparación usa fracciones exactas, no decimales, para que 18 000 de 20 000 sea justo el 90 %.
+- Soporte TI puede apagar el aviso del 90 % o el del 100 % en la pantalla Configuración (RNF9): se guarda en
+  `configuracion` (`umbral_aviso` y `umbral_critico`, "0" = desactivado) y el evaluador lo lee en cada ronda.
 
 Privacidad (RNF4): el nombre del elemento más gastado solo se guarda en el `detalle` de la alerta (por ejemplo,
 "Q 91 %", con una tecla inventada), como dice el esquema. Este módulo no escribe nada en logs.
 
 Se relaciona con: usa `comun/repositorio.py` (`listar_perifericos`, `obtener_periferico`,
-`totales_por_elemento` y `crear_alerta`; tablas `limite_modelo`, `contador_diario` y `alerta`) y
-`servicio/sesion.py` (`texto_iso`) · lo usan `servicio/guardador.py` (lo invoca después de guardar los
-contadores) y `pruebas/test_evaluador.py`.
+`totales_por_elemento`, `leer_configuracion` y `crear_alerta`; tablas `limite_modelo`, `contador_diario`,
+`configuracion` y `alerta`) y `servicio/sesion.py` (`texto_iso`) · lo usan `servicio/guardador.py` (lo invoca
+después de guardar los contadores), `ui/pantallas/pantalla_p08.py` (las claves de los umbrales) y
+`pruebas/test_evaluador.py`.
 """
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -32,6 +35,13 @@ from comun.repositorio import Repositorio, ResumenPeriferico, UsoDeConteo
 from servicio.sesion import texto_iso
 
 UMBRALES = (90, 100)  # porcentajes del límite en los que se avisa (RF19)
+
+# Claves de `configuracion` con las que la pantalla P08 enciende o apaga cada aviso (RNF9). Valen "90" y "100" (el valor del
+# umbral) cuando el aviso está activo y "0" cuando Soporte TI lo desactivó. Si la clave no existe, el aviso está activo.
+CLAVE_UMBRAL_AVISO = "umbral_aviso"
+CLAVE_UMBRAL_CRITICO = "umbral_critico"
+CLAVES_DE_UMBRALES = {90: CLAVE_UMBRAL_AVISO, 100: CLAVE_UMBRAL_CRITICO}
+VALOR_DESACTIVADO = "0"
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,15 +91,23 @@ class EvaluadorDeUmbrales:
                 resumenes.append(resumen)
         return self._evaluar_resumenes(resumenes)
 
+    def umbrales_activos(self) -> tuple[int, ...]:
+        """Los umbrales de `UMBRALES` que Soporte TI no desactivó en la pantalla Configuración (RNF9)."""
+        return tuple(
+            umbral for umbral in UMBRALES
+            if self._repositorio.leer_configuracion(CLAVES_DE_UMBRALES[umbral]) != VALOR_DESACTIVADO
+        )
+
     def _evaluar_resumenes(self, resumenes: Iterable[ResumenPeriferico]) -> list[AlertaCreada]:
         """Evalúa cada periférico y junta las alertas que se crearon (las que ya existían no cuentan)."""
+        activos = self.umbrales_activos()  # se lee una vez por ronda, no una vez por periférico
         creadas: list[AlertaCreada] = []
         for resumen in resumenes:
-            creadas.extend(self._evaluar(resumen))
+            creadas.extend(self._evaluar(resumen, activos))
         return creadas
 
-    def _evaluar(self, resumen: ResumenPeriferico) -> list[AlertaCreada]:
-        """Crea las alertas de los umbrales que el periférico ya alcanzó y que todavía no tenían alerta."""
+    def _evaluar(self, resumen: ResumenPeriferico, activos: tuple[int, ...]) -> list[AlertaCreada]:
+        """Crea las alertas de los umbrales activos que el periférico ya alcanzó y que todavía no tenían alerta."""
         if not resumen.activo:
             return []  # un periférico retirado ya no se va a gastar: no tiene sentido avisar
         con_limite = [(uso, fraccion) for uso in resumen.usos if (fraccion := _fraccion_de_uso(uso)) is not None]
@@ -97,7 +115,7 @@ class EvaluadorDeUmbrales:
             return []  # modelo sin límite configurado: no hay contra qué comparar
         peor_uso, peor_fraccion = max(con_limite, key=lambda par: par[1])
 
-        umbrales_alcanzados = [umbral for umbral in UMBRALES if peor_fraccion * 100 >= umbral]
+        umbrales_alcanzados = [umbral for umbral in activos if peor_fraccion * 100 >= umbral]
         if not umbrales_alcanzados:
             return []
 

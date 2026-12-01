@@ -75,6 +75,10 @@ Las pantallas, los reportes y el análisis no escriben SQL: piden lo que necesit
 | `obtener_periferico(id)` | un `ResumenPeriferico` o `None` | P03 |
 | `totales_por_elemento(id_periferico, tipo_conteo)` | `dict` con el total de cada tecla, botón o rueda | P03 (teclas con mayor desgaste) |
 | `limites_del_periferico(id)` | `dict` de tipo de conteo a límite | evaluador |
+| `listar_limites()` | `list[FilaLimite]`: cada límite con los datos de su modelo, ordenados por modelo y tipo de conteo | P08 |
+| `listar_modelos()` | `list[FilaModelo]`: el catálogo de modelos con su tipo (teclado o mouse) | P08 (diálogo de límite) |
+| `guardar_limite(id_modelo, tipo_conteo, limite)` | nada; crea el límite o cambia el que ya existía. Lanza `ValueError` si el tipo o el límite no son válidos y `LookupError` si el modelo no existe | P08 (Agregar y Editar) |
+| `eliminar_limite(id_limite)` | nada; lanza `LookupError` si no existe. El modelo queda sin límite de ese tipo y deja de generar alertas | P08 (Eliminar) |
 | `listar_sesiones(id_equipo=None, dia=None)` | `list[FilaSesion]`, de la más reciente a la más antigua | P04 |
 | `actividad_del_dia(dia, id_equipo=None)` | `(segundos de teclado, segundos de mouse)`: suma de las sesiones que empezaron ese día | P04 |
 | `incidentes_recientes(limite=50)` | `list[FilaIncidente]` | P01, P07 |
@@ -104,6 +108,17 @@ Son los dos procesos del sistema y no se llaman entre sí: se hablan por estas t
 | `orden_captura` | la interfaz (P01) | `iniciar` o `detener` | Lo que Soporte TI pidió. El servicio la lee cada 2 s. Si falta se entiende `iniciar`; un valor desconocido se ignora. |
 | `estado_captura` | el servicio | `capturando`, `detenida` o `cerrado` | Lo que el servicio hace de verdad. `detenida` es que está vivo pero no captura; `cerrado`, que terminó de forma ordenada. Se crea la primera vez que el servicio arranca. |
 | `latido_servicio` | el servicio | fecha y hora ISO 8601 | Se actualiza en cada lectura. Si tiene más de 10 s, el servicio se da por caído (`leer_estado` de `servicio/control.py`). Se crea la primera vez que el servicio arranca. |
+
+### Claves de `configuracion` de la pantalla Configuración (P08, RNF9)
+
+La pantalla P08 las escribe y el servicio las lee en cada ronda, así que un cambio se aplica sin reiniciar. Ninguna lleva contraseñas (RNF10): la contraseña vive en el Administrador de credenciales de Windows.
+
+| Clave | Valores | Quién la lee |
+|---|---|---|
+| `umbral_aviso` | `90` si el aviso del 90 % está activo, `0` si Soporte TI lo desactivó (si falta, está activo) | evaluador de umbrales (RF19) |
+| `umbral_critico` | `100` si el aviso del 100 % está activo, `0` si se desactivó (si falta, está activo) | evaluador de umbrales (RF19) |
+| `destinatarios` | correos separados por coma | notificador (RF20) |
+| `smtp_servidor`, `smtp_puerto`, `smtp_remitente` | servidor, puerto (587 con TLS) y cuenta remitente | notificador (RF20) |
 
 ## Decisiones de diseño
 
