@@ -285,6 +285,89 @@ powershell -ExecutionPolicy Bypass -File .\instalacion\instalar.ps1 -Iniciar
 
 Qué se comprobó al programarlo y conviene saber: la opción "reiniciar si falla" del Programador de tareas **no** relanza un programa que termina con código de error (en una prueba con 4 reintentos configurados solo hubo 1 corrida), por eso el relanzado usa el disparador que se repite. Y detener la tarea cierra el servicio de golpe, no de forma ordenada: la sesión queda "inesperada" la próxima vez, sin pérdida de datos porque el servicio guarda con frecuencia.
 
+## Parte K: la validación completa en Windows (issue #36)
+
+Esta parte reúne las tres validaciones que no se pueden hacer en otro sistema: **RNF1** (el retraso hasta Python es menor a 1 s), **RNF11** (el trabajador no ve ninguna ventana) y **RNF12** (un apagado brusco no pierde ni duplica datos ni alertas). La mayor parte la hace un script que se puede repetir cuando haga falta, desde la raíz del repositorio y con `captura.exe` compilado en `capturador\build\`:
+
+```powershell
+.venv\Scripts\python -m pruebas.validacion_windows todo
+```
+
+Tarda unos 3 minutos. También se puede correr cada una por separado: `retraso`, `ventanas` y `apagado` (con `--ciclos N` para cortar más veces). Termina con `Veredicto: CUMPLE` y código 0, o `NO CUMPLE` y código 1.
+
+> **Importante:** el script mueve el mouse 1 píxel y lo devuelve, gira la rueda y pulsa las teclas F13 y F14 (que no existen en un teclado normal y no escriben nada). **No hace ningún clic.** Aun así, no uses el equipo mientras corre. Nunca imprime una tecla: solo totales (RNF4).
+
+Qué hace cada una:
+
+| Validación | Cómo se mide | Pasa si |
+|---|---|---|
+| `retraso` (RNF1) | Corre el capturador real con el mismo gestor que usa el servicio, le inyecta entradas con `SendInput` y compara la hora de cada evento con la hora en que Python lo recibe. Lo repite con todos los núcleos del procesador ocupados | El retraso **máximo** es menor a 1000 ms y no hay caídas del capturador |
+| `ventanas` (RNF11) | Arranca el servicio completo con `pythonw`, igual que la tarea de inicio, con el capturador real, y recorre **todos los procesos que cuelgan de él** buscando ventanas con `EnumWindows`. Antes hace un control positivo: abre una ventana de Tk y comprueba que la detección la ve | Ninguna ventana visible y ningún intérprete con consola. Un `conhost.exe` sin ventana es normal: el capturador se lanza con `CREATE_NO_WINDOW` |
+| `apagado` (RNF12) | Prepara una base con contadores cerca del 90 % y del 100 %, arranca el servicio con el capturador simulado y lo mata de golpe (`taskkill /F /T`) varias veces sobre la misma base, revisando la base tras cada corte | Ver la lista de abajo |
+
+Qué revisa tras cada corte (`verificar`), y por qué demuestra que no se pierde ni se duplica nada **a medias**:
+
+- La base no está dañada (`integrity_check` y claves foráneas).
+- **La suma de los contadores coincide exacto con los eventos guardados** (pulsaciones y clics). Los eventos y los contadores se guardan juntos en una sola transacción: si un corte cayera en medio, no entraría ninguna de las dos cosas; y si algo se hubiera guardado dos veces, sobraría en uno de los dos lados.
+- Cada sesión que quedó abierta se cerró como "inesperada" al volver a arrancar y dejó su incidente `apagado_inesperado`.
+- Cada alerta aparece **una sola vez** y están todas las que corresponden según los contadores y los límites (ni de más ni de menos).
+- Cuánto se perdió en cada corte: lo que no había llegado a guardarse. Debe ser menos de 12 s (el servicio guarda cada 10 s).
+
+### El apagado de verdad (lo que el script no puede hacer)
+
+Matar el programa no es cortar la luz: el script no apaga el sistema operativo. SQLite usa `synchronous = FULL` con el modo WAL, así que cada transacción confirmada ya está en el disco y sobrevive a un corte de luz, pero eso se debe confirmar en el equipo. Hazlo con la base **de prueba** y con el servicio instalado (parte J):
+
+1. Instala con una base fuera de la carpeta temporal: `powershell -ExecutionPolicy Bypass -File .\instalacion\instalar.ps1 -Base C:\Users\Public\apagado.db -Nombre CapturadorPrueba -Iniciar`.
+2. Trabaja con normalidad 2 o 3 minutos (escribe, mueve el mouse). No escribas contraseñas ni datos personales.
+3. **Corta el equipo de golpe**: mantén pulsado el botón de encendido hasta que se apague (o desenchufa un equipo de escritorio). **No uses "Apagar".**
+4. Enciende, entra a tu cuenta y espera 1 minuto (el servicio arranca solo).
+5. Revisa la base: `.venv\Scripts\python -m pruebas.validacion_windows verificar --base C:\Users\Public\apagado.db`.
+6. Anota el resultado. Si todo está bien, desinstala: `powershell -ExecutionPolicy Bypass -File .\instalacion\desinstalar.ps1 -Nombre CapturadorPrueba` y borra `C:\Users\Public\apagado.db*`.
+
+| # | Qué mirar | Resultado esperado | ¿Pasó? |
+|---|---|---|---|
+| K1 | `verificar` tras el corte | `Veredicto: CUMPLE`. La sesión del corte aparece cerrada como inesperada, con su incidente | |
+| K2 | `Pulsaciones = contadores` y `Clics = contadores` | Las dos cifras son **iguales** | |
+| K3 | La interfaz (Alertas e incidentes) | Hay un incidente "Apagado inesperado" con la hora aproximada del corte | |
+| K4 | Las alertas, si alguna llegó al 90 % | Cada una sale una sola vez, no repetida | |
+
+## Resultados de la validación en Windows (29/11/2026)
+
+Equipo: Windows 11 Pro (compilación 10.0.26300), 12 procesadores lógicos, Python 3.14.0 con entorno virtual, capturador compilado con GCC 16.2 (WinLibs), mouse `2EA8:2203` y teclado `258A:002A`. Todas las cifras son totales: no contienen teclas (RNF4).
+
+**RNF2 · Windows: CUMPLE.** El sistema se ejecutó y se probó por completo en Windows 11: la suite automática (`pytest`: 617 pasan y 2 o 3 se omiten, `basedpyright`: 0 errores y 0 advertencias), el capturador real con Raw Input, la interfaz, el servicio, el instalador y esta validación. Esto fue lo que solo falló en Windows y ya está corregido:
+
+- Las pruebas de C++ usaban los detectores de memoria `asan` y `ubsan`, que MinGW-w64 no trae: ahora se omiten solos si el compilador no los tiene.
+- **`pytest` se cerraba de golpe con la excepción `0x80000003` al correr la suite completa.** Causa: las variables de Tk de las pruebas de la interfaz las libera el recolector de basura desde el hilo que esté corriendo en ese momento, y Tk solo acepta que se le toque desde el hilo que lo creó (Tcl entra en pánico, y Windows cierra el programa). Reproducido y comprobado: sin el arreglo, la suite falla siempre; con `pruebas/conftest.py` (fuerza la recolección en el hilo principal tras cada prueba), pasa. Cuesta unos 8 s en toda la suite.
+- A veces una prueba de ventana se omite sola porque Tcl no puede leer sus archivos en un Python instalado con el administrador de Python (`pythoncore-3.14-64`); en este equipo ocurre al azar y no es del proyecto.
+
+**RNF1 · retraso hasta Python: CUMPLE** (límite 1000 ms), con entradas reales inyectadas por `SendInput` y el capturador real:
+
+| Condición | Eventos | Promedio | Percentil 95 | Máximo | Caídas |
+|---|---|---|---|---|---|
+| En reposo | 379 | 0,6 ms | 1,1 ms | **4,1 ms** | 0 |
+| Con los 12 núcleos ocupados | 359 | 0,6 ms | 1,0 ms | **1,8 ms** | 0 |
+| Prueba manual con teclado y mouse físicos (30 s, parte B) | 266 | 0,6 ms | 1,1 ms | **3,9 ms** | 0 |
+
+El máximo es unas 250 veces menor al límite. Las entradas inyectadas salen con VID:PID `0000:0000` (no vienen de un dispositivo físico) y los dispositivos reales se identificaron con su VID:PID correcto.
+
+**RNF11 · sin ventanas: CUMPLE.** Con el servicio completo corriendo (`pythonw` y `captura.exe`) no hay **ninguna ventana**, ni visible ni oculta, en todo el árbol de procesos. El control positivo en el mismo script sí vio la ventana visible de una aplicación de prueba, así que la detección funciona. Hay una consola sin ventana alojada en un `conhost.exe` invisible: es el efecto esperado de lanzar el capturador con `CREATE_NO_WINDOW`. La ventana que necesita Raw Input no aparece porque es una ventana de solo mensajes.
+
+**RNF12 · apagado brusco: CUMPLE.** 6 arranques y 5 cortes de golpe sobre la misma base, con contadores precargados cerca del 90 % y del 100 % (3 alertas esperadas):
+
+| Comprobación | Resultado |
+|---|---|
+| Integridad de la base y claves foráneas | Correcta tras cada corte |
+| Pulsaciones: eventos guardados contra contadores | **1069 = 1069** |
+| Clics: eventos guardados contra contadores | **210 = 210** |
+| Sesiones cerradas como inesperadas contra incidentes `apagado_inesperado` | **5 = 5** |
+| Alertas: existentes contra las que corresponden | **3 = 3**, ninguna repetida, ninguna de más |
+| Datos perdidos por corte (lo que aún no se había guardado) | **entre 2,4 y 6,4 s** (límite 12 s; se guarda cada 10 s) |
+
+**Pendiente, y por qué:**
+- **Cortar la corriente del equipo de verdad:** el script mata los procesos, no apaga el sistema operativo. Sigue la parte K (pasos 1 a 6) con una persona. Hasta que se haga, RNF12 está validado a nivel de programa y no de equipo.
+- **Cerrar sesión y volver a entrar, y reiniciar** (parte J del instalador, pasos J7 y J8) y **el correo con una cuenta real** (parte I, pasos I5 a I9): necesitan a una persona.
+
 ## Reporte de la prueba
 
 Escribe en la conversación del equipo, o en un comentario del pull request:
