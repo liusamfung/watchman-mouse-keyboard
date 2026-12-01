@@ -119,11 +119,66 @@ Con la interfaz abierta sobre la misma base (`python -m ui --base servicio.db`),
 
 Con Ctrl+C el servicio se cierra de forma normal y la sesión queda cerrada. En Windows, con el capturador real, se usa `--capturador captura.exe` sin `--simulado` (ver la parte H de [`docs/pruebas-en-windows.md`](docs/pruebas-en-windows.md)). El archivo `servicio.db` no se sube a Git.
 
-### 6. Lo que todavía no se puede ejecutar
+### 6. Instalarlo en un PC de trabajo (Windows)
 
-- **El aviso por correo**: faltan el evaluador de umbrales (90 % y 100 %), el notificador de correo y el guardado de la contraseña con `keyring`. El servicio ya captura, guarda y cuenta el desgaste, pero todavía no envía alertas. Se siguen en los issues del repositorio.
-- **La pantalla P08 (configuración)** todavía muestra el aviso "en construcción". Las demás (P01 a P07) ya funcionan.
-- **El inicio automático** al iniciar sesión en Windows (tarea del Programador de tareas): hoy el servicio se lanza a mano.
+El programa corre como una tarea del Programador de tareas que arranca **cuando el trabajador inicia sesión**, sin ninguna ventana. **No hace falta ser administrador** para instalarlo, desinstalarlo ni usar la interfaz. Todos los comandos se ejecutan desde la carpeta raíz del repositorio, con la cuenta de Windows del trabajador (en persona o por escritorio remoto).
+
+**Una sola vez por PC:**
+
+1. Python 3.12 o superior instalado desde [python.org](https://www.python.org/downloads/) (con "tcl/tk and IDLE") y una copia del repositorio.
+2. El entorno virtual y la única dependencia del programa (`keyring`):
+
+```powershell
+py -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+```
+
+3. El capturador `captura.exe`: se compila siguiendo [`capturador/README.md`](capturador/README.md) o se copia desde otro PC (está enlazado de forma estática) a `capturador\build\`. No está en Git.
+
+**Instalar** (crea la tarea y arranca el servicio ya, sin esperar al próximo inicio de sesión):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\instalacion\instalar.ps1 -Iniciar
+```
+
+Si el servicio se cierra por cualquier motivo, vuelve a arrancar solo en unos 5 minutos. Se puede repetir el comando sin problema (reemplaza la tarea).
+
+**Configurar y usar.** Abre la interfaz y entra a **Configuración**: ahí van el servidor de correo, el puerto, la cuenta remitente, los destinatarios y los límites de vida útil, y el botón **Cambiar contraseña…** guarda la contraseña de la cuenta en el Administrador de credenciales de Windows (nunca en la base ni en el código). Usa una cuenta de Gmail dedicada con una *contraseña de aplicación*, y comprueba todo con **Enviar correo de prueba**.
+
+```powershell
+.venv\Scripts\python -m ui
+```
+
+Con `.venv\Scripts\pythonw.exe -m ui` se abre sin ventana de consola. Para ver el estado del servicio desde la terminal:
+
+```powershell
+.venv\Scripts\python -m servicio.resumen
+```
+
+Siempre se usa el Python del entorno virtual (`.venv\Scripts\python`), no `py`: el Python global no tiene `keyring`.
+
+**Desinstalar** (detiene el servicio y su capturador y quita la tarea):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\instalacion\desinstalar.ps1
+```
+
+Desinstalar **no borra datos**: la base de datos queda en `C:\ProgramData\CapturadorEventos` y la contraseña en el Administrador de credenciales (entrada `CapturadorEventos`). Para dejar el PC limpio, borra esa carpeta y esa entrada a mano.
+
+**Lo que conviene saber:**
+
+- La tarea apunta al `.venv` y al código de la carpeta del repositorio: no la muevas ni la borres mientras esté instalado, y ten en cuenta que cambiar de rama de Git cambia el código que corre el servicio.
+- Los datos viven en `C:\ProgramData\CapturadorEventos\eventos.db` (o donde indiquen `-Base` al instalar y la variable `CAPTURADOR_RUTA_DB`; en ese caso abre la interfaz con `--base`). Los reportes CSV se guardan en la carpeta que elijas en la pantalla Reportes.
+- **Usa siempre la misma cuenta de Windows.** La carpeta de datos queda con permiso de escritura solo para quien la creó (y los administradores): otra cuenta estándar del mismo PC podría leer pero no escribir, y la interfaz necesita escribir (por ejemplo, para iniciar o detener la captura). Esto no se ha probado con varias cuentas.
+- El servicio solo corre mientras la sesión del trabajador está abierta: es lo que permite ver su teclado y su mouse.
+
+### 7. Lo que falta comprobar con una persona
+
+Todo está validado de forma automática y en Windows, salvo tres cosas que necesitan a alguien frente al PC; los pasos están en [`docs/pruebas-en-windows.md`](docs/pruebas-en-windows.md):
+
+- **El correo con una cuenta real** y la contraseña en el Administrador de credenciales (parte I).
+- **Cerrar sesión de Windows y volver a entrar**: el servicio debe arrancar solo y sin ventanas (parte J, pasos J7 y J8).
+- **Cortar la corriente del equipo** de golpe y revisar que no se perdió ni se duplicó nada (parte K).
 
 ## Más documentación
 
