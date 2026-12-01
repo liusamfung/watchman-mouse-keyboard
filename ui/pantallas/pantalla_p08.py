@@ -102,6 +102,20 @@ class PantallaP08(Pantalla):
         self.estado_contrasena: tk.StringVar = tk.StringVar(self)
         self.mensaje: tk.StringVar = tk.StringVar(self)
 
+        # --- Botones y avisos de abajo ---
+        # Se empaquetan ANTES que el resto y pegados al borde inferior (`side="bottom"`): cuando la ventana es más baja de lo que pide
+        # la pantalla, `pack` le quita espacio al último widget empaquetado. Así lo que se recorta es la parte de arriba (los
+        # límites, el formulario) y nunca los botones ni el aviso de resultado: con el orden anterior, el aviso quedaba con 1 píxel de
+        # alto y "Cambios guardados", "Correo de prueba enviado" y los errores no se veían (se encontró probando en Windows).
+        pie = ttk.Frame(self)
+        pie.pack(side="bottom", fill="x")
+        self.boton_probar: ttk.Button = ttk.Button(pie, text="Enviar correo de prueba", command=self.enviar_prueba)
+        self.boton_probar.pack(side="left")
+        ttk.Button(pie, text="Guardar cambios", command=self.guardar).pack(side="right")
+        ttk.Button(pie, text="Cancelar", command=self.cancelar).pack(side="right", padx=(0, 8))
+        self.etiqueta_mensaje: ttk.Label = ttk.Label(self, textvariable=self.mensaje, style="Suave.TLabel", wraplength=740)
+        self.etiqueta_mensaje.pack(side="bottom", fill="x", pady=(2, 6))  # encima de los botones, pegado a ellos
+
         # --- Límites de vida útil por modelo ---
         limites = ttk.LabelFrame(self, text="Límites de vida útil por modelo", padding=8)
         limites.pack(fill="x", pady=(0, 8))
@@ -124,37 +138,28 @@ class PantallaP08(Pantalla):
         correo = ttk.LabelFrame(self, text="Alertas por correo", padding=8)
         correo.pack(fill="x", pady=(0, 8))
         correo.columnconfigure(1, weight=1)
-        ttk.Label(correo, text="Avisar al llegar a:").grid(row=0, column=0, sticky="w", pady=3)
+        ttk.Label(correo, text="Avisar al llegar a:").grid(row=0, column=0, sticky="w", pady=2)
         avisos = ttk.Frame(correo)
-        avisos.grid(row=0, column=1, columnspan=3, sticky="w", pady=3)
+        avisos.grid(row=0, column=1, columnspan=3, sticky="w", pady=2)
         ttk.Checkbutton(avisos, text="90 % del límite", variable=self.aviso_90).pack(side="left", padx=(0, 16))
         ttk.Checkbutton(avisos, text="100 % del límite", variable=self.aviso_100).pack(side="left")
-        ttk.Label(correo, text="Destinatarios:").grid(row=1, column=0, sticky="w", pady=3)
-        ttk.Entry(correo, textvariable=self.destinatarios).grid(row=1, column=1, columnspan=3, sticky="ew", pady=3)
-        ttk.Label(correo, text="Servidor SMTP:").grid(row=2, column=0, sticky="w", pady=3)
-        ttk.Entry(correo, textvariable=self.servidor).grid(row=2, column=1, sticky="ew", pady=3)
-        ttk.Label(correo, text="Puerto:").grid(row=2, column=2, sticky="e", padx=(16, 6), pady=3)
-        ttk.Entry(correo, textvariable=self.puerto, width=7).grid(row=2, column=3, sticky="w", pady=3)
-        ttk.Label(correo, text="Cuenta remitente:").grid(row=3, column=0, sticky="w", pady=3)
-        ttk.Entry(correo, textvariable=self.remitente).grid(row=3, column=1, sticky="ew", pady=3)
-        ttk.Label(correo, text="Contraseña:").grid(row=4, column=0, sticky="w", pady=3)
+        ttk.Label(correo, text="Destinatarios:").grid(row=1, column=0, sticky="w", pady=2)
+        ttk.Entry(correo, textvariable=self.destinatarios).grid(row=1, column=1, columnspan=3, sticky="ew", pady=2)
+        ttk.Label(correo, text="Servidor SMTP:").grid(row=2, column=0, sticky="w", pady=2)
+        ttk.Entry(correo, textvariable=self.servidor).grid(row=2, column=1, sticky="ew", pady=2)
+        ttk.Label(correo, text="Puerto:").grid(row=2, column=2, sticky="e", padx=(16, 6), pady=2)
+        ttk.Entry(correo, textvariable=self.puerto, width=7).grid(row=2, column=3, sticky="w", pady=2)
+        ttk.Label(correo, text="Cuenta remitente:").grid(row=3, column=0, sticky="w", pady=2)
+        ttk.Entry(correo, textvariable=self.remitente).grid(row=3, column=1, sticky="ew", pady=2)
+        ttk.Label(correo, text="Contraseña:").grid(row=4, column=0, sticky="w", pady=2)
         self.etiqueta_contrasena: ttk.Label = ttk.Label(correo, textvariable=self.estado_contrasena)
-        self.etiqueta_contrasena.grid(row=4, column=1, sticky="w", pady=3)
-        ttk.Button(correo, text="Cambiar contraseña…", command=self.cambiar_contrasena).grid(row=4, column=2, columnspan=2, sticky="e", pady=3)
+        self.etiqueta_contrasena.grid(row=4, column=1, sticky="w", pady=2)
+        ttk.Button(correo, text="Cambiar contraseña…", command=self.cambiar_contrasena).grid(row=4, column=2, columnspan=2, sticky="e", pady=2)
         ttk.Label(
-            correo, text="Separa los destinatarios con coma. La contraseña se guarda en el Administrador de credenciales de Windows, no en el código ni en el repositorio.",
-            style="Suave.TLabel", wraplength=640,
-        ).grid(row=5, column=0, columnspan=4, sticky="w", pady=(6, 0))
+            correo, text="Separa los destinatarios con coma. La contraseña se guarda en el Administrador de credenciales de Windows.",
+            style="Suave.TLabel", wraplength=740,
+        ).grid(row=5, column=0, columnspan=4, sticky="w", pady=(4, 0))
 
-        # --- Botones de abajo ---
-        pie = ttk.Frame(self)
-        pie.pack(fill="x")
-        self.boton_probar: ttk.Button = ttk.Button(pie, text="Enviar correo de prueba", command=self.enviar_prueba)
-        self.boton_probar.pack(side="left")
-        ttk.Button(pie, text="Guardar cambios", command=self.guardar).pack(side="right")
-        ttk.Button(pie, text="Cancelar", command=self.cancelar).pack(side="right", padx=(0, 8))
-        self.etiqueta_mensaje: ttk.Label = ttk.Label(self, textvariable=self.mensaje, style="Suave.TLabel", wraplength=700)
-        self.etiqueta_mensaje.pack(fill="x", pady=(8, 0))
 
     @override
     def al_mostrar(self, **parametros: object) -> None:

@@ -424,6 +424,31 @@ def test_cambiar_contrasena_sin_cuenta_guardada_pide_escribirla_primero(pantalla
     assert "cuenta remitente" in pantalla.mensaje.get()
 
 
+@pytest.mark.parametrize("tamano", ["1000x640", "900x560"])
+def test_el_aviso_de_resultado_y_los_botones_se_ven_con_la_ventana_inicial_y_con_la_mas_baja_permitida(
+    pantalla: PantallaP08, tamano: str,
+) -> None:
+    # Regresión: con el orden de empaquetado anterior, el aviso quedaba con 1 píxel de alto y "Cambios guardados", "Correo de prueba
+    # enviado" y los errores no se veían; con el tamaño mínimo desaparecían hasta los botones (se encontró probando en Windows).
+    # Tk no reparte el espacio en una ventana oculta (todo mide 1 píxel), así que se muestra, pero fuera de la pantalla (a 20 000 px) y
+    # solo durante esta prueba: nadie la ve.
+    ventana = pantalla.winfo_toplevel()
+    ventana.geometry(f"{tamano}+20000+20000")
+    ventana.deiconify()
+    pantalla.update()
+    pantalla.puerto.set("abc")
+    pantalla.guardar()                                         # deja un aviso de error en la etiqueta
+    pantalla.update()
+
+    assert pantalla.mensaje.get() != ""
+    for nombre, componente in (("el aviso", pantalla.etiqueta_mensaje), ("Enviar correo de prueba", pantalla.boton_probar)):
+        assert componente.winfo_height() > 10, f"{nombre} quedó aplastado ({componente.winfo_height()} px) con la ventana de {tamano}"
+        base = componente.winfo_y() + componente.winfo_height() if componente.master is pantalla else (
+            componente.master.winfo_y() + componente.master.winfo_height()
+        )
+        assert base <= pantalla.winfo_height(), f"{nombre} se sale por abajo con la ventana de {tamano}"
+
+
 def test_el_correo_de_prueba_se_envia_en_otro_hilo_y_el_resultado_aparece_al_terminar(
     pantalla: PantallaP08, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
