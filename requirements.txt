@@ -1,0 +1,7 @@
+# Dependencias del programa (lo que se instala en cada PC de trabajo).
+# Todo lo demás que usa el proyecto es biblioteca estándar de Python (sqlite3, subprocess, smtplib, csv, tkinter).
+# Las herramientas de desarrollo (pytest, basedpyright) van en requirements-desarrollo.txt.
+
+# keyring: guarda la contraseña del correo en el Administrador de credenciales de Windows y la lee desde allí,
+# para que nunca quede en el código, en la base de datos ni en GitHub (RNF10). Licencia MIT (RNF7).
+keyring>=25.7,<26

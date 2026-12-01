@@ -43,6 +43,8 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements-desarrollo.txt
 ```
 
+`requirements-desarrollo.txt` incluye `requirements.txt` (las dependencias del programa: hoy solo `keyring`, que guarda la contraseña del correo en el Administrador de credenciales de Windows) y suma `pytest` y `basedpyright`. En un PC de trabajo, donde solo se instala el programa, basta `pip install -r requirements.txt`.
+
 ### 2. Comprobar que todo funciona
 
 Pruebas automáticas y revisión de tipos (en Windows, cambia `.venv/bin/` por `.venv\Scripts\`):
