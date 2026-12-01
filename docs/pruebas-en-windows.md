@@ -1,6 +1,6 @@
 # Prueba del capturador y de la interfaz en Windows
 
-Guía para comprobar en un PC con Windows lo que no se puede probar en macOS: que **Raw Input** recibe el teclado y el mouse, que se lee bien el VID/PID y que los eventos llegan a Python en menos de 1 segundo (RNF1). Las partes A a C duran unos 15 minutos. Las partes E a H (pruebas automáticas, interfaz, base de datos en `C:\ProgramData` y el servicio completo) agregan unos 35 minutos más; Windows es el sistema de destino, así que todo lo que se programa en macOS debe confirmarse aquí.
+Guía para comprobar en un PC con Windows lo que no se puede probar en macOS: que **Raw Input** recibe el teclado y el mouse, que se lee bien el VID/PID y que los eventos llegan a Python en menos de 1 segundo (RNF1). Las partes A a C duran unos 15 minutos. Las partes E a H (pruebas automáticas, interfaz, base de datos en `C:\ProgramData` y el servicio completo) agregan unos 35 minutos más, y las partes I a K (la pantalla Configuración con el correo real, el inicio automático y el apagado de golpe) otros 45; Windows es el sistema de destino, así que todo lo que se programa en macOS debe confirmarse aquí.
 
 > **Importante:** durante las pruebas el programa escribe en pantalla las teclas que pulsas. **No escribas contraseñas ni datos personales.** Al terminar, pega en el reporte solo los resultados que pide la guía, nunca el texto de la pantalla de la parte A.
 
@@ -11,7 +11,11 @@ Guía para comprobar en un PC con Windows lo que no se puede probar en macOS: qu
 | Parte A (obligatoria) | Un PC con Windows 10 u 11 y el archivo `captura.exe`. No hay que instalar nada. |
 | Partes B y C | Además, Python 3.12 o superior (con la opción "Add Python to PATH", que instala el comando `py`) y este repositorio descargado (`git clone` o el ZIP de GitHub). |
 | Parte D (opcional) | Visual Studio 2022 Build Tools con "Desarrollo para el escritorio con C++" y CMake. |
-| Partes E, F, G y H | Python 3.12 o superior **instalado desde python.org** con la opción "tcl/tk and IDLE" marcada (viene marcada por defecto; trae Tkinter, que usa la interfaz) y este repositorio actualizado (`git pull` en `main`). No hace falta `captura.exe`, salvo en la parte H. |
+| Partes E a K | Python 3.12 o superior **instalado desde python.org** con la opción "tcl/tk and IDLE" marcada (viene marcada por defecto; trae Tkinter, que usa la interfaz) y este repositorio actualizado (`git pull` en `main`). **El entorno virtual de la parte E (`.venv`) es obligatorio**: el programa usa `keyring` y solo está ahí. No hace falta `captura.exe`, salvo en las partes H, J y K. |
+| Parte I | Además, una cuenta de Gmail **dedicada** a este sistema, con la verificación en dos pasos activada y una **contraseña de aplicación** (se crea en `myaccount.google.com/apppasswords`; los menús de Google pueden variar). |
+| Partes J y K | Además, `captura.exe` compilado (parte D, o copiado de otro PC: está enlazado de forma estática) y el entorno virtual de la parte E. No hace falta ser administrador. |
+
+> **Desde la parte F, ejecuta siempre los comandos con el Python del entorno virtual** (`.venv\Scripts\python`, o `.venv\Scripts\pythonw.exe` para abrir sin consola), no con `py`: el Python global no tiene `keyring` y falla con `No module named 'keyring'`. Las partes A a C solo usan la biblioteca estándar y sí pueden usar `py`.
 
 El `captura.exe` se compiló desde macOS con MinGW-w64, a partir del código de `capturador/`. Se enlazó de forma estática: solo usa las bibliotecas propias de Windows.
 
@@ -112,20 +116,20 @@ py -m venv .venv
 
 | # | Qué mirar | Resultado esperado | ¿Pasó? |
 |---|---|---|---|
-| E1 | Última línea de `pytest` | `passed` y **ningún** `failed` ni `error`. Hoy son 443 pruebas: con un compilador de C++ pasan las 443; sin él (lo normal en Windows), `432 passed, 11 skipped`. Anota el número exacto | |
-| E2 | Con un compilador moderno (por ejemplo `winget install BrechtSanders.WinLibs.POSIX.UCRT`, gcc 16) | Pasan 442 y se omite 1 (la de "sin modo simulado", que solo aplica fuera de Windows). Un MinGW viejo (mingw.org, gcc 6) no soporta C++17 y debe quitarse del PATH. Sin sanitizers: WinLibs no trae `asan` ni `ubsan` y las pruebas los omiten solas | |
-| E2b | Las pruebas omitidas (`skipped`) | Solo las de C++ (`test_capturador_cpp.py`), si no hay `g++` o `clang++` en el PATH. Ninguna de `test_ui_aplicacion.py` debe aparecer como omitida: si aparece "este Python no trae Tk", reinstala Python marcando "tcl/tk and IDLE" | |
+| E1 | Última línea de `pytest` | `passed` y **ningún** `failed` ni `error`. Hoy son unas 660 pruebas: con un compilador de C++ pasan todas salvo 1 que se omite a propósito; sin él, se omiten además las de C++ (`test_capturador_cpp.py`). Anota el número exacto | |
+| E2 | Con un compilador moderno (por ejemplo `winget install BrechtSanders.WinLibs.POSIX.UCRT`, gcc 16) | Se omite 1 sola (la de "sin modo simulado", que solo aplica fuera de Windows) y el resto pasa. Un MinGW viejo (mingw.org, gcc 6) no soporta C++17 y debe quitarse del PATH. Sin sanitizers: WinLibs no trae `asan` ni `ubsan` y las pruebas los omiten solas | |
+| E2b | Las pruebas omitidas (`skipped`) | Solo las de C++ (`test_capturador_cpp.py`), si no hay `g++` o `clang++` en el PATH. Si aparece "este Python no trae Tk", reinstala Python marcando "tcl/tk and IDLE". Si en un Python instalado con el administrador de Python (`pythoncore-3.14-64`) aparece "Can't find a usable init.tcl", es una intermitencia de Tcl que ocurre al azar y no es del proyecto: repite el comando | |
 | E3 | `basedpyright` | `0 errors, 0 warnings, 0 notes` | |
 
 Si algo falla, copia el nombre de la prueba y las 10 líneas del error: es justo lo que esta parte busca (algo que funciona en macOS y no en Windows, como rutas con `\`, la codificación o los bloqueos de archivos de SQLite).
 
 ## Parte F: la base de ejemplo y la interfaz (10 minutos)
 
-La interfaz (`ui/`) tiene hoy su estructura (ventana y menú) y las pantallas P01 a P07 con datos; solo P08 sigue "en construcción". Se prueba con la base de ejemplo, que crea datos inventados y no toca ninguna base real:
+La interfaz (`ui/`) tiene sus ocho pantallas (P01 a P08) con datos. La pantalla Configuración se recorre a fondo en la parte I. Se prueba con la base de ejemplo, que crea datos inventados y no toca ninguna base real:
 
 ```powershell
-py -m pruebas.base_de_ejemplo $env:TEMP\ejemplo.db
-py -m ui --base $env:TEMP\ejemplo.db
+.venv\Scripts\python -m pruebas.base_de_ejemplo $env:TEMP\ejemplo.db
+.venv\Scripts\python -m ui --base $env:TEMP\ejemplo.db
 ```
 
 El primer comando debe mostrar un resumen (`4 periféricos, … sesiones, … eventos, 3 alertas y … incidentes`). El segundo abre la ventana.
@@ -136,21 +140,21 @@ El primer comando debe mostrar un resumen (`4 periféricos, … sesiones, … ev
 | F2 | Banda azul | A la izquierda `Equipo: PC-EJEMPLO-01`; a la derecha `Sesión iniciada hoy a las 08:xx a. m.` (la base de ejemplo termina hoy y su última sesión está en curso) | |
 | F3 | Nitidez del texto | El texto se ve **nítido**, no borroso. Pruébalo con la escala de pantalla en 125 % o 150 % (Configuración > Pantalla > Escala) | |
 | F4 | Menú | Siete botones, en este orden: Panel principal, Periféricos, Sesiones, Análisis de uso, Reportes, Alertas e incidentes, Configuración | |
-| F5 | Haz clic en cada botón | Cambian el título y el subtítulo y el botón de la pantalla actual queda resaltado. Panel principal, Periféricos, Sesiones, Análisis de uso, Reportes y Alertas e incidentes muestran los datos de ejemplo; solo Configuración muestra el aviso "Pantalla en construcción · issue #…" | |
+| F5 | Haz clic en cada botón | Cambian el título y el subtítulo y el botón de la pantalla actual queda resaltado. Las siete pantallas muestran los datos de ejemplo; ninguna dice "en construcción" | |
 | F6 | Barra de abajo | Dice `Base de datos: ejemplo.db` | |
 | F7 | Cambia el tamaño de la ventana | No se puede hacer más pequeña que unos 900 × 560 y nada se corta al agrandarla | |
 | F8 | Cierra con la X | Se cierra sin errores y sin dejar procesos de Python en el Administrador de tareas | |
-| F9 | Sin consola: `pyw -m ui --base $env:TEMP\ejemplo.db` | La ventana abre **sin** ninguna ventana negra de consola | |
-| F10 | Un archivo que no existe: `pyw -m ui --base C:\no\existe.db` | Aparece un **cuadro de mensaje** que dice `No existe la base de datos: …` (sin consola no hay donde imprimir) | |
+| F9 | Sin consola: `.venv\Scripts\pythonw.exe -m ui --base $env:TEMP\ejemplo.db` | La ventana abre **sin** ninguna ventana negra de consola | |
+| F10 | Un archivo que no existe: `.venv\Scripts\pythonw.exe -m ui --base C:\no\existe.db` | Aparece un **cuadro de mensaje** que dice `No existe la base de datos: …` (sin consola no hay donde imprimir) | |
 
-Con `py -m ui` (sin la `w`) el mensaje de F10 sale en la consola y el programa termina con código 2.
+Con `.venv\Scripts\python -m ui` (sin la `w`) el mensaje de F10 sale en la consola y el programa termina con código 2.
 
 ## Parte G: la base de datos real en `C:\ProgramData` (3 minutos)
 
 El servicio guardará `eventos.db` en `C:\ProgramData\CapturadorEventos\`. Esta parte comprueba que un usuario **normal** (sin ser administrador) puede crear esa carpeta y esa base:
 
 ```powershell
-py -c "from comun.repositorio import Repositorio, ruta_por_defecto; print(ruta_por_defecto()); r = Repositorio(); print('ok', len(r.listar_perifericos()), 'periféricos'); r.cerrar()"
+.venv\Scripts\python -c "from comun.repositorio import Repositorio, ruta_por_defecto; print(ruta_por_defecto()); r = Repositorio(); print('ok', len(r.listar_perifericos()), 'periféricos'); r.cerrar()"
 ```
 
 | # | Qué mirar | Resultado esperado | ¿Pasó? |
@@ -170,29 +174,29 @@ Esta parte comprueba la cadena entera con tu teclado y tu mouse: **captura real 
 Abre **tres** ventanas de PowerShell en la carpeta raíz. En la primera arranca el servicio (no escribe nada en pantalla; sigue hasta que lo cierres):
 
 ```powershell
-py -m servicio.principal --base $env:TEMP\servicio.db --capturador captura.exe
+.venv\Scripts\python -m servicio.principal --base $env:TEMP\servicio.db --capturador captura.exe
 ```
 
 En la segunda abre la interfaz sobre la misma base; su **Panel principal** tiene los botones para iniciar y detener la captura:
 
 ```powershell
-py -m ui --base $env:TEMP\servicio.db
+.venv\Scripts\python -m ui --base $env:TEMP\servicio.db
 ```
 
 En la tercera, cada vez que la guía diga "mira el resumen":
 
 ```powershell
-py -m servicio.resumen --base $env:TEMP\servicio.db
+.venv\Scripts\python -m servicio.resumen --base $env:TEMP\servicio.db
 ```
 
 Si la interfaz no abre, las órdenes de detener y de iniciar también se pueden dar a mano (es lo mismo que hacen los botones del Panel principal):
 
 ```powershell
-py -c "from comun.repositorio import Repositorio; r = Repositorio(r'$env:TEMP\servicio.db'); r.escribir_configuracion('orden_captura', 'detener'); r.cerrar()"
+.venv\Scripts\python -c "from comun.repositorio import Repositorio; r = Repositorio(r'$env:TEMP\servicio.db'); r.escribir_configuracion('orden_captura', 'detener'); r.cerrar()"
 ```
 
 ```powershell
-py -c "from comun.repositorio import Repositorio; r = Repositorio(r'$env:TEMP\servicio.db'); r.escribir_configuracion('orden_captura', 'iniciar'); r.cerrar()"
+.venv\Scripts\python -c "from comun.repositorio import Repositorio; r = Repositorio(r'$env:TEMP\servicio.db'); r.escribir_configuracion('orden_captura', 'iniciar'); r.cerrar()"
 ```
 
 | # | Qué hacer | Resultado esperado | ¿Pasó? |
@@ -205,7 +209,7 @@ py -c "from comun.repositorio import Repositorio; r = Repositorio(r'$env:TEMP\se
 | H5 | Pulsa **Iniciar captura** y escribe otra vez | Dice `● Iniciando captura…` y luego `● Captura ACTIVA`. `captura.exe` vuelve a aparecer y los contadores vuelven a subir | |
 | H6 | Finaliza `captura.exe` desde el Administrador de tareas (recuperación) | A los pocos segundos vuelve a aparecer solo y el resumen muestra un incidente `caida_proceso` | |
 | H7 | Pulsa Ctrl+C en la primera ventana | El servicio termina sin errores. El resumen dice `Servicio: cerrado de forma ordenada` y `Sesión #1: cerrada (normal)`. En unos 10 segundos el Panel principal pasa a `● Servicio detenido` y los botones siguen sirviendo (la orden se guarda para cuando arranque el servicio) | |
-| H8 | Sin consola: `pyw -m servicio.principal --base $env:TEMP\servicio.db --capturador captura.exe` | **No** aparece ninguna ventana, ni negra ni de otro tipo (RNF11), y `captura.exe` está corriendo | |
+| H8 | Sin consola: `.venv\Scripts\pythonw.exe -m servicio.principal --base $env:TEMP\servicio.db --capturador captura.exe` | **No** aparece ninguna ventana, ni negra ni de otro tipo (RNF11), y `captura.exe` está corriendo | |
 | H9 | Finaliza `pythonw.exe` y `captura.exe` desde el Administrador de tareas (apagado brusco), vuelve a arrancar el servicio y mira el resumen | La sesión anterior aparece `cerrada (inesperado)` y hay un incidente `apagado_inesperado` (RNF12) | |
 
 Al terminar, cierra el servicio (Ctrl+C, o finaliza `pythonw.exe` y `captura.exe`) y borra `$env:TEMP\servicio.db*`.
@@ -217,8 +221,8 @@ Si algo falla, anota el número de fila y copia el resultado del resumen: no con
 Esta parte comprueba la pantalla P08 (issue #34) y, sobre todo, lo que ninguna prueba automática puede hacer: **enviar un correo de verdad** y guardar la contraseña en el **Administrador de credenciales de Windows**. Necesitas una cuenta de Gmail **dedicada** a este sistema con su **contraseña de aplicación** (no la contraseña normal de la cuenta). Usa una base de prueba:
 
 ```powershell
-py -m pruebas.base_de_ejemplo $env:TEMP\configuracion.db
-py -m ui --base $env:TEMP\configuracion.db
+.venv\Scripts\python -m pruebas.base_de_ejemplo $env:TEMP\configuracion.db
+.venv\Scripts\python -m ui --base $env:TEMP\configuracion.db
 ```
 
 > **Importante:** la contraseña de aplicación se escribe solo en el cuadro "Cambiar contraseña…", que la manda al Administrador de credenciales. **No la escribas en ningún otro lugar, no la pegues en el reporte ni en el chat.**
@@ -237,7 +241,7 @@ Abre "Configuración" en el menú y recorre la tabla:
 | I8 | "Enviar correo de prueba" | El botón se desactiva unos segundos y la ventana **no se congela**. Aparece "Correo de prueba enviado" y el correo llega a tu bandeja (revisa también Spam) | |
 | I9 | Cambia la contraseña por una equivocada y repite I8 | Dice "…el servidor de correo rechazó la autenticación". El mensaje **no** muestra tu correo ni el servidor | |
 | I10 | Desactiva el casillero "90 % del límite" y guarda. Cierra y vuelve a abrir la interfaz | El casillero sigue desmarcado. (El servicio ya no crea la alerta del 90 %.) | |
-| I11 | Revisa que la contraseña no esté en la base: `py -c "import sqlite3; print(sqlite3.connect(r'$env:TEMP\configuracion.db').execute('SELECT clave FROM configuracion ORDER BY clave').fetchall())"` | Solo hay claves de umbrales, destinatarios, servidor, puerto, remitente y las de siempre. **Ninguna es una contraseña** | |
+| I11 | Revisa que la contraseña no esté en la base: `.venv\Scripts\python -c "import sqlite3; print(sqlite3.connect(r'$env:TEMP\configuracion.db').execute('SELECT clave FROM configuracion ORDER BY clave').fetchall())"` | Solo hay claves de umbrales, destinatarios, servidor, puerto, remitente y las de siempre. **Ninguna es una contraseña** | |
 | I12 | Al terminar, borra la credencial de prueba: en el Administrador de credenciales, quita la entrada `CapturadorEventos` | La entrada desaparece | |
 
 Si algo falla, anota el número de la fila y **el mensaje que muestra la pantalla** (sin tu correo ni tu contraseña).
@@ -257,7 +261,7 @@ powershell -ExecutionPolicy Bypass -File .\instalacion\instalar.ps1 -Base C:\Use
 Si PowerShell dice que la ejecución de scripts está deshabilitada, el comando de arriba ya lo evita (`-ExecutionPolicy Bypass` solo vale para esa ejecución). Para ver el estado en cualquier momento:
 
 ```powershell
-py -m servicio.resumen --base C:\Users\Public\instalador.db
+.venv\Scripts\python -m servicio.resumen --base C:\Users\Public\instalador.db
 ```
 
 | # | Qué hacer | Resultado esperado | ¿Pasó? |
@@ -272,7 +276,7 @@ py -m servicio.resumen --base C:\Users\Public\instalador.db
 | J8 | Reinicia el equipo, entra a tu cuenta y espera 1 minuto | Igual que J7. Con el equipo en la pantalla de inicio de sesión (sin entrar) el servicio **no** corre: es lo esperado, porque necesita la sesión del usuario para ver su teclado y su mouse | |
 | J9 | Vuelve a ejecutar el comando de instalación | Dice `Tarea 'CapturadorPrueba' actualizada.` y en el Programador sigue habiendo **una sola** tarea | |
 | J10 | Desinstala: `powershell -ExecutionPolicy Bypass -File .\instalacion\desinstalar.ps1 -Nombre CapturadorPrueba` | Dice `Servicio detenido` y `Tarea 'CapturadorPrueba' eliminada`. En Detalles no queda ningún `pythonw.exe` ni `captura.exe`, y la tarea ya no está en el Programador | |
-| J11 | Comprueba que el historial se conservó: `py -m servicio.resumen --base C:\Users\Public\instalador.db` | La base sigue ahí con sus sesiones y contadores: desinstalar no borra datos | |
+| J11 | Comprueba que el historial se conservó: `.venv\Scripts\python -m servicio.resumen --base C:\Users\Public\instalador.db` | La base sigue ahí con sus sesiones y contadores: desinstalar no borra datos | |
 | J12 | Borra la base de prueba: `Remove-Item C:\Users\Public\instalador.db*` | Los archivos desaparecen | |
 
 Errores que el instalador debe explicar sin mostrar un rastro técnico (puedes probarlos con `-Python C:\no\existe\pythonw.exe`, `-Capturador C:\no\existe\captura.exe` o `-Base C:\no\existe\x.db`): cada uno termina con una línea `ERROR:` que dice qué falta y qué hacer.
