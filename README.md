@@ -134,4 +134,5 @@ Con Ctrl+C el servicio se cierra de forma normal y la sesión queda cerrada. En 
 | La base de datos y lo que ofrece el repositorio | [`docs/base-de-datos/README.md`](docs/base-de-datos/README.md) |
 | Programar una pantalla de la interfaz | [`docs/interfaz.md`](docs/interfaz.md) |
 | Probar en un PC con Windows | [`docs/pruebas-en-windows.md`](docs/pruebas-en-windows.md) |
+| Ver qué archivos, pruebas y pull requests cubren cada requisito | [`docs/trazabilidad.md`](docs/trazabilidad.md) |
 | Las reglas del proyecto (idioma, privacidad, comentarios, commits) | [`CLAUDE.md`](CLAUDE.md) |
